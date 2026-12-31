@@ -42,3 +42,30 @@ vec4 resolveRings(vec4 ray,vec4 sky){
   vec3 mean=sum/max(weight,1.e-6);
   return vec4(ray.w<0.?mean:mix(sky.rgb,mean,blend),blend);
 }
+
+// The projected inner disk edge can be tens of pixels from the critical
+// curve. A jump in travel time detects a switch between two disk images
+// even when both rays hit the disk. Test both sides, including quad seams.
+bool differentImage(vec4 a,vec4 b){
+  return (a.w<0.)!=(b.w<0.) || (a.w<0. && abs(a.y-b.y)>6.);
+}
+vec4 resolveDiskEdge(vec4 ray,vec4 sky){
+  ivec2 size=textureSize(paths,0), p=ivec2(gl_FragCoord.xy);
+  if(p.x<1 || p.y<1 || p.x>=size.x-1 || p.y>=size.y-1)return sky;
+  if(!differentImage(ray,texelFetchOffset(paths,p,0,ivec2(1,0))) &&
+     !differentImage(ray,texelFetchOffset(paths,p,0,ivec2(-1,0))) &&
+     !differentImage(ray,texelFetchOffset(paths,p,0,ivec2(0,1))) &&
+     !differentImage(ray,texelFetchOffset(paths,p,0,ivec2(0,-1))))return sky;
+  // A rank-1 lattice stratifies both axes. Integrate one whole pixel, as
+  // for the ring above, independent of the full-screen jitter offset.
+  int count=ringSamples<=16?16:32;
+  int stride=count==16?7:13;
+  vec3 sum=vec3(0.);
+  for(int i=0;i<count;i++){
+    vec2 offset=(vec2(i,(i*stride)%count)+vec2(ringPhase,1.-ringPhase))/float(count)-.5;
+    vec4 hit=traceRay(uv0+offset/vec2(size),min(.085,stepSize));
+    if(hit.w<0.)sum+=blackbody(-hit.w*diskTemperature(hit.z,innerRadius)).rgb;
+    else sum+=sky.rgb;
+  }
+  return vec4(sum/float(count),1.);
+}

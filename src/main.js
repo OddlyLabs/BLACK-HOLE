@@ -1,4 +1,6 @@
 import './style.css'
+import { createGesture, panBy } from './gestures.js'
+import { createGlass } from './glass.js'
 import orbit from './orbit.webp?inline'
 import edge from './edge.webp?inline'
 import pole from './pole.webp?inline'
@@ -19,6 +21,9 @@ const initial = {
   exposure: 0,
   mode: 0,
   azimuth: 0,
+  panX: 0,
+  panY: 0,
+  panMode: false,
   time: 0,
   quality: 'auto',
   animate: !matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -62,6 +67,7 @@ const modes = [
   ['lensing', '用天球网格对照远处星光的偏折和重像。', '橙线 · 天球赤道　 蓝线 · 经纬网'],
 ]
 let engine,
+  animationFrame,
   failed = false,
   dirty = true,
   motionUntil = 0,
@@ -80,11 +86,17 @@ function sync() {
   for (const id of ['spin', 'exposure']) {
     const input = $(id)
     input.value = state[id]
-    input.style.setProperty('--pct', (100 * (input.value - input.min)) / (input.max - input.min) + '%')
+    input.style.setProperty(
+      '--pct',
+      (100 * (input.value - input.min)) / (input.max - input.min) + '%',
+    )
   }
   $('spin-out').value = state.spin.toFixed(Math.round(state.spin * 1000) % 10 === 0 ? 2 : 3)
   $('exposure-out').value = (state.exposure >= 0 ? '+' : '') + state.exposure.toFixed(1)
   $('animate').checked = state.animate
+  $('pan-mode').checked = state.panMode
+  canvas.classList.toggle('pan', state.panMode)
+  $('drag-hint').textContent = state.panMode ? '拖动平移' : '拖动环绕'
   $('rotate').setAttribute('aria-pressed', state.rotate)
   $('spin-value').textContent = $('spin-out').value
   $('near').disabled = state.distance <= minDistance || failed
@@ -111,7 +123,9 @@ function sync() {
     .forEach((b) =>
       b.setAttribute(
         'aria-pressed',
-        Math.abs(presets[b.dataset.preset] - state.tilt) < 0.001 &&
+        !state.panX &&
+          !state.panY &&
+          Math.abs(presets[b.dataset.preset] - state.tilt) < 0.001 &&
           Math.abs(presetDistances[b.dataset.preset] - state.distance) < 0.001,
       ),
     )
@@ -136,6 +150,7 @@ function setView(tilt, distance, azimuth) {
   move()
 }
 function reset() {
+  cancelGesture()
   Object.assign(state, initial)
   resumeMotion = null
   motionUntil = 0
@@ -196,6 +211,7 @@ viewport.addEventListener(
 let revealTimer
 function clean(on, showButton = false) {
   panel(false)
+  dirty = true
   $('hud').hidden = on
   $('reveal').hidden = !on
   clearTimeout(revealTimer)
@@ -209,18 +225,9 @@ $('reveal').onclick = () => clean(false)
 viewport.addEventListener('click', (e) => {
   if (failed && e.target === viewport) clean(!$('hud').hidden)
 })
-// Keep the highlight local to the glass being touched. The canvas stays untouched.
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  function glint(e) {
-    const surface = e.target.closest('button')
-    if (!surface || surface.disabled) return
-    const rect = surface.getBoundingClientRect()
-    surface.style.setProperty('--light-x', e.clientX - rect.left + 'px')
-    surface.style.setProperty('--light-y', e.clientY - rect.top + 'px')
-  }
-  $('hud').addEventListener('pointermove', glint)
-  $('hud').addEventListener('pointerdown', glint)
-}
+const glass = createGlass(() => {
+  dirty = true
+})
 $('about').onclick = () => $('model').showModal()
 $('close').onclick = () => $('model').close()
 $('model').addEventListener('click', (e) => {
@@ -241,6 +248,10 @@ for (const id of ['spin', 'exposure'])
 $('animate').onchange = (e) => {
   resumeMotion = null
   state.animate = e.target.checked
+  sync()
+}
+$('pan-mode').onchange = (e) => {
+  state.panMode = e.target.checked
   sync()
 }
 $('rotate').onclick = () => {
@@ -271,6 +282,8 @@ document.querySelectorAll('[data-mode]').forEach(
 document.querySelectorAll('[data-preset]').forEach(
   (b) =>
     (b.onclick = () => {
+      cancelGesture()
+      state.panX = state.panY = 0
       state.tilt = presets[b.dataset.preset]
       state.distance = presetDistances[b.dataset.preset]
       sync()
@@ -305,63 +318,44 @@ function finishMotion() {
     dirty = true
   }
 }
-const pointers = new Map()
-let tap = null
-function withinTap(e) {
-  return tap && e.pointerId === tap.id && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= tap.radius
-}
-function spacing() {
-  const [a, b] = pointers.values()
-  return Math.hypot(a.x - b.x, a.y - b.y)
-}
+const gesture = createGesture(state)
+canvas.oncontextmenu = (e) => e.preventDefault()
 canvas.onpointerdown = (e) => {
-  if (e.button !== 0) return
-  // A second finger cancels the entire tap, even if it lifts first.
-  tap =
-    !pointers.size && e.isPrimary && e.pointerId !== dismissPointer
-      ? {
-          id: e.pointerId,
-          x: e.clientX,
-          y: e.clientY,
-          radius: e.pointerType === 'touch' ? 8 : 3,
-          start: e.timeStamp,
-        }
-      : null
-  dismissPointer = null
+  if (failed || (e.button !== 0 && e.button !== 2)) return
   canvas.setPointerCapture(e.pointerId)
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  gesture.begin(e, e.pointerId !== dismissPointer)
+  dismissPointer = null
 }
-canvas.onpointermove = (e) => {
-  const p = pointers.get(e.pointerId)
-  if (!p || withinTap(e)) return
-  tap = null
-  const dist = pointers.size === 2 ? spacing() : 0,
-    dx = e.clientX - p.x,
-    dy = e.clientY - p.y
-  p.x = e.clientX
-  p.y = e.clientY
-  if (pointers.size === 2 && dist > 1)
-    setView(state.tilt, (state.distance * dist) / Math.max(1, spacing()), state.azimuth)
-  else if (pointers.size === 1)
-    setView(
-      state.tilt - (dy * 155) / canvas.clientHeight,
-      state.distance,
-      state.azimuth - (dx * 4.7) / canvas.clientWidth,
-    )
+canvas.onpointermove = dragPointer
+function dragPointer(e) {
+  if (!gesture.active) return
+  const change = gesture.drag(e, canvas.clientWidth, canvas.clientHeight)
+  if (!change) return
+  const { tilt, distance, azimuth, panX, panY } = { ...state, ...change }
+  state.panX = panX
+  state.panY = panY
+  setView(tilt, distance, azimuth)
 }
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   canvas.addEventListener(name, (e) => {
-    if (!pointers.delete(e.pointerId)) return
-    if (name === 'pointerup' && withinTap(e) && e.timeStamp - tap.start < 500) clean(!$('hud').hidden)
-    tap = null
-    if (!pointers.size) finishMotion()
+    if (!gesture.active) return
+    if (name === 'pointerup') dragPointer(e)
+    if (gesture.end(e)) clean(!$('hud').hidden)
+    if (!gesture.active) finishMotion()
   })
 }
+function cancelGesture() {
+  gesture.cancel()
+  dismissPointer = null
+  finishMotion()
+}
+window.addEventListener('blur', cancelGesture)
+document.addEventListener('visibilitychange', cancelGesture)
 canvas.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault()
-    tap = null
+    gesture.cancelTap()
     setView(
       state.tilt,
       state.distance * Math.exp(clamp(e.deltaY * (e.deltaMode ? 16 : 1), -200, 200) * 0.0014),
@@ -386,7 +380,27 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault()
     if (!e.repeat) togglePlayback()
   }
+  if (e.key.toLowerCase() === 'm' && !e.repeat) {
+    state.panMode = !state.panMode
+    sync()
+    notify(state.panMode ? '拖动平移 · M 切换环绕' : '拖动环绕 · M 切换平移')
+  }
+  if (e.key === 'Home' && e.target !== zoom) {
+    e.preventDefault()
+    cancelGesture()
+    state.panX = state.panY = 0
+    sync()
+  }
   if (e.target !== canvas) return
+  if (e.shiftKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+    e.preventDefault()
+    gesture.cancelTap()
+    const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft')
+    const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp')
+    Object.assign(state, panBy(state, dx * 0.03, dy * 0.03))
+    move()
+    return
+  }
   const { tilt, distance, azimuth } = state
   const actions = {
     ArrowUp: [tilt - 3, distance, azimuth],
@@ -399,12 +413,12 @@ window.addEventListener('keydown', (e) => {
   }
   if (Object.hasOwn(actions, e.key)) {
     e.preventDefault()
-    tap = null
+    gesture.cancelTap()
     setView(...actions[e.key])
   }
 })
 $('save').onclick = async () => {
-  if (!engine || exporting) return
+  if (!engine || failed || exporting) return
   exporting = true
   $('save').disabled = true
   $('view-status').lastElementChild.textContent = '正在输出 PNG'
@@ -436,17 +450,21 @@ $('save').onclick = async () => {
     dirty = true
   }
 }
-new ResizeObserver(() => {
-  dirty = true
-}).observe(viewport)
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault()
+  cancelGesture()
+  cancelAnimationFrame(animationFrame)
   $('loading').hidden = false
   failed = true
 })
 canvas.addEventListener('webglcontextrestored', () => {
+  // Three.js restores its own resources. Keep one renderer and one frame loop.
+  if (!engine || canvas.hidden) return
+  engine.invalidate()
   failed = false
-  start()
+  $('save').disabled = exporting
+  sync()
+  animationFrame = requestAnimationFrame(frame)
 })
 function frame(now) {
   if (failed) return
@@ -479,13 +497,13 @@ function frame(now) {
       }
     }
   }
-  requestAnimationFrame(frame)
+  animationFrame = requestAnimationFrame(frame)
 }
 function start() {
   try {
-    engine = createRenderer(canvas)
+    engine = createRenderer(canvas, glass)
     sync()
-    requestAnimationFrame(frame)
+    animationFrame = requestAnimationFrame(frame)
   } catch (error) {
     fail(error)
   }

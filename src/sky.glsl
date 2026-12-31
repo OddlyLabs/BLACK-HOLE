@@ -18,7 +18,7 @@ vec3 pointSources(vec3 d, float g){
   vec2 cell=uv*scale+grid*.5;
   mat2 J=mat2(dx.xy-uv*(pole*dx.z),dy.xy-uv*(pole*dy.z))*(k*scale);
   float pixel=2.*.311*max(1.,.84/aspect)/float(textureSize(paths,0).y);
-  vec2 screen=(uv0*2.-1.)*vec2(aspect,1.)*.311*max(1.,.84/aspect);
+  vec2 screen=((uv0-frameShift)*2.-1.)*vec2(aspect,1.)*.311*max(1.,.84/aspect);
   float cameraArea=pixel*pixel*pow(1.+dot(screen,screen),-1.5);
   // Subtract the shared optical detector's variance from the star PSF.
   float sigma=sqrt(max(.36,pow(.00049/pixel,2.)-(mode==0?coreOffset:0.)));
@@ -67,5 +67,8 @@ void main(){
   vec3 light=pointSources(d,max(1.e-4,ray.w));
   if(mode==2)light=gridLines(d,light);
   skyLight=vec4(ray.w>0.?light:vec3(0.),0.);
-  if(mode==0 && ringSamples>0)skyLight=resolveRings(ray,skyLight);
+  if(mode==0 && ringSamples>0){
+    skyLight=resolveRings(ray,skyLight);
+    if(skyLight.a==0.)skyLight=resolveDiskEdge(ray,skyLight);
+  }
 }

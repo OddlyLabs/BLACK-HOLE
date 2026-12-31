@@ -2,7 +2,7 @@
 // State = (unit angular vector in a co-dragging frame, inverse BL radius).
 // Independent variable is past-directed Mino time scaled to unit energy.
 uniform float spin, distanceRG, inclination, innerRadius, aspect, stepSize;
-uniform vec2 rayOffset;
+uniform vec2 rayOffset, frameShift;
 uniform bool opaqueDisk;
 in vec2 uv0;
 // Escaped (unit direction, g), disk (azimuth, travel time, radius, -g),
@@ -49,7 +49,7 @@ void initialRay(vec2 uv,out vec4 pos,out vec4 vel,out float E){
   float sigma=r*r+a2*ct*ct, delta=r*r-2.*r+a2;
   float A=(r*r+a2)*(r*r+a2)-a2*delta*st*st;
   // Screen x follows e_phi, y follows -e_theta. Narrow frames retain the shadow.
-  vec2 screen=(uv*2.-1.)*vec2(aspect,1.)*.311*max(1.,.84/aspect);
+  vec2 screen=((uv-frameShift)*2.-1.)*vec2(aspect,1.)*.311*max(1.,.84/aspect);
   #ifdef TRANSFER_TEST
   screen=(uv*2.-1.)*(15./distanceRG);
   #endif

@@ -6,7 +6,10 @@ const { chromium } = createRequire(import.meta.url)('playwright-core')
 const url = process.argv[2] || new URL('../dist/black-hole.html', import.meta.url).href
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  })
   page.setDefaultTimeout(20000)
   if (url.startsWith('file:')) await page.context().setOffline(true)
   const errors = []
@@ -58,6 +61,100 @@ try {
   await page.mouse.click(720, 450)
   assert.ok((await hud.isVisible()) && (await el('#controls').isHidden()))
   await key('r')
+  // Check rendered pixels, including the position of the shadow in the saved PNG.
+  // Hide the DOM with opacity only: the renderer still knows the lens geometry.
+  const drag = async (button = 'left', dx = 288, dy = -135) => {
+    await page.mouse.move(720, 450)
+    await page.mouse.down({ button })
+    await page.mouse.move(720 + dx, 450 + dy, { steps: 5 })
+    await page.mouse.up({ button })
+  }
+  const pixels = async (png) =>
+    page.evaluate(async (encoded) => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + encoded
+      await image.decode()
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.canvas.width = 1440
+      ctx.canvas.height = 900
+      ctx.drawImage(image, 0, 0, 1440, 900)
+      const value = (x, y) => ctx.getImageData(x, y, 1, 1).data[0]
+      return {
+        center: value(720, 450),
+        shifted: value(1008, 315),
+        dock: value(720, 802),
+        corner: value(15, 16),
+      }
+    }, png.toString('base64'))
+  const settled = async () => {
+    await page.waitForFunction(
+      () => !document.querySelector('#view-status').textContent.includes('交互中'),
+    )
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    )
+    return pixels(await page.screenshot())
+  }
+  await click('[data-mode="1"]')
+  await drag('right')
+  assert.ok(await hud.isVisible())
+  assert.equal(await el('#inclination').textContent(), '83.5°')
+  await hud.evaluate((h) => (h.style.opacity = '0'))
+  const glass = await settled()
+  assert.ok(glass.shifted < 4 && glass.center > 80, 'right drag shifts the shadow')
+  await key('h')
+  const clean = await settled()
+  assert.ok(clean.dock > glass.dock + 25, 'hiding the HUD clears the refractive material')
+  await key('h')
+  await hud.evaluate((h) => h.style.removeProperty('opacity'))
+  const [shadow] = await Promise.all([page.waitForEvent('download'), click('#save')])
+  const saved = await pixels(await readFile(await shadow.path()))
+  assert.ok(saved.shifted < 4 && saved.center > 80 && saved.corner > 80, 'export preserves pan')
+  assert.ok(Math.abs(saved.dock - clean.dock) < 4, 'export has no glass')
+  // Lose the context after convergence. A stale path cache would restore a blank frame.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await el('#sky').evaluate(
+      (canvas) =>
+        new Promise((resolve, reject) => {
+          const ext = canvas.getContext('webgl2').getExtension('WEBGL_lose_context')
+          if (!ext) return reject(Error('Missing WEBGL_lose_context'))
+          canvas.addEventListener(
+            'webglcontextlost',
+            () => setTimeout(() => ext.restoreContext(), 100),
+            { once: true },
+          )
+          canvas.addEventListener('webglcontextrestored', () => resolve(), { once: true })
+          ext.loseContext()
+        }),
+    )
+    await el('#loading').waitFor({ state: 'hidden' })
+    const recovered = await settled()
+    assert.ok(recovered.shifted < 4 && recovered.center > 80 && (await el('#sky').isVisible()))
+  }
+  await key('Home')
+  await pressed('[data-preset=orbit]')
+  const centered = await settled()
+  assert.ok(centered.center < 4 && centered.shifted > 80, 'Home recenters')
+  await page.keyboard.down('Shift')
+  await drag()
+  await page.keyboard.up('Shift')
+  assert.ok((await settled()).shifted < 4)
+  await click('[data-preset=orbit]')
+  await pressed('[data-preset=orbit]')
+  await key('Shift+ArrowLeft')
+  assert.equal(await el('[data-preset=orbit]').getAttribute('aria-pressed'), 'false')
+  await key('Home')
+  await key('m')
+  assert.ok(await el('#pan-mode').isChecked())
+  await drag()
+  assert.ok((await settled()).shifted < 4)
+  await key('r')
+  assert.ok(!(await el('#pan-mode').isChecked()))
+  await pressed('[data-preset=orbit]')
+  console.log('Verified pixel locations, framing, immersion, refraction and clean PNG export.')
   const slider = el('#zoom-range')
   const distance = async () => parseFloat(await el('#coords').textContent())
   const rail = await slider.boundingBox()
@@ -169,6 +266,29 @@ try {
     (await distance()) < beforePinch && (await hud.isVisible()),
     'pinch must not toggle immersion',
   )
+  await key('r')
+  await click('#settings')
+  await click('#pan-mode')
+  await click('#dismiss')
+  await send('touchStart', [150, 410])
+  await send('touchMove', [200, 460])
+  await send('touchEnd')
+  assert.equal(await el('[data-preset=orbit]').getAttribute('aria-pressed'), 'false')
+  assert.equal(await el('#inclination').textContent(), '83.5°')
+  assert.ok(await hud.isVisible())
+  await key('r')
+  await send('touchStart', [110, 410], [225, 410])
+  await send('touchMove', [145, 450], [260, 450])
+  await send('touchEnd')
+  assert.equal(await distance(), 44)
+  assert.equal(await el('[data-preset=orbit]').getAttribute('aria-pressed'), 'false')
+  await send('touchStart', [130, 410])
+  await send('touchCancel')
+  assert.ok(await hud.isVisible())
+  await tap()
+  assert.ok(await hud.isHidden())
+  await tap()
+  assert.ok(await hud.isVisible())
   console.log('Verified six views, drag resolution, click, touch, pinch and zoom.')
   assert.deepEqual(errors, [])
   const fallback = await browser.newPage({ viewport: { width: 390, height: 844 } })

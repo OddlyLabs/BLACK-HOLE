@@ -40,10 +40,13 @@ npm run dev
 | 想做什么 | 鼠标、触屏和键盘 |
 | --- | --- |
 | 环绕、拉近或拉远 | 拖动画面环绕，滚轮或双指缩放。右侧滑杆支持触摸和鼠标拖动，向上拉近，向下推远。画布获得焦点后也可用方向键和 `+` / `-` |
+| 自由构图 | 右键拖动、按住 `Shift` 拖动，或双指一起移动。画布聚焦时可用 `Shift` + 方向键微调。双指间距控制缩放，中点控制平移 |
+| 单手平移 | 按 `M` 或在参数面板开启「单指或左键平移」。再次切换即可恢复拖动环绕。轻触仍能切换沉浸模式 |
+| 重新居中 | 按 `Home` 保留倾角、距离与曝光并居中。选择机位也会居中。滑杆聚焦时 `Home` 控制滑杆 |
 | 切换机位 | 斜视 83.5°、掠视 87.5°、俯视 2°、近景 86°、远景 65°、仰视 103°。倾角从自旋轴起算，仰视从盘面下方观察 |
 | 暂停或继续 | 播放键或 `Space` 同时控制盘面演化和自动环绕。阴影和透镜模式中，播放键控制环绕 |
 | 调整模型 | 打开参数面板，调节无量纲自旋、曝光、渲染质量或盘面演化。环绕开关在播放键旁 |
-| 纯画面欣赏 | `F` 切换全屏，`H` 隐藏或恢复界面。单击或轻触画面即可隐藏界面，再点一次恢复。沉浸模式下仍可环绕和缩放 |
+| 纯画面欣赏 | `F` 切换全屏，`H` 隐藏或恢复界面。单击或轻触画面即可隐藏界面，再点一次恢复。沉浸模式下仍可环绕、平移和缩放 |
 | 返回初始状态 | `R` 重置观测，`Esc` 关闭当前面板或恢复界面 |
 | 保存壁纸 | 点击相机，导出与当前画面同宽高比的 PNG，不含按钮和文字 |
 
@@ -80,11 +83,12 @@ npm run preview
 | 阶段 | 实现与关键选择 |
 | --- | --- |
 | 相机与轨道 | [physics.js](src/physics.js) 计算外视界与顺行最内稳定圆轨道（ISCO）。[trace.glsl](src/trace.glsl) 的 `initialRay` 在零角动量观察者（ZAMO）的局部参考系中设置光线 |
+| 自由构图 | [gestures.js](src/gestures.js) 将位移保存为视口宽高的比例，限制光轴在画面内。[trace.glsl](src/trace.glsl) 根据偏移重新发射光线。星像过滤和离轴衰减共用这一光轴，改变窗口大小或导出 PNG 时保留偏移比例 |
 | 光线积分 | `traceRay` 在克尔时空中用四阶 Runge–Kutta–Nyström 方法积分零测地线，用三次 Hermite 插值细化交点。临界光线步长更小，每条光线最多 1024 步 |
 | 薄盘和可见光 | [radiation.js](src/radiation.js) 从 ISCO 开始积分 Page–Thorne 通量，生成 2048 点温度表。[spectrum.glsl](src/spectrum.glsl) 与 [shade.glsl](src/shade.glsl) 用频移后的温度 `gT` 查询黑体谱，发射时刻扣除光传播时间 |
-| 星空和细弧 | [stars.js](src/stars.js) 用固定种子生成 96,000 颗恒星。[sky.glsl](src/sky.glsl) 估计星像放大率。[refine.glsl](src/refine.glsl) 利用径向势及其屏幕梯度找到临界曲线，沿法线加密积分 |
+| 星空和细弧 | [stars.js](src/stars.js) 用固定种子生成 96,000 颗恒星。[sky.glsl](src/sky.glsl) 估计星像放大率。[refine.glsl](src/refine.glsl) 利用径向势及其屏幕梯度找到临界曲线，沿法线加密积分。对临界曲线外的薄盘边界，还会根据相邻光线的命中类型与飞行时间变化，在像素内做二维采样 |
 | 合成与保存 | [render.js](src/render.js) 复用未改变的光路和天空缓存，[sampling.js](src/sampling.js) 管理子像素采样。[display.glsl](src/display.glsl) 在 HDR 累积后处理辉光、离轴衰减、曝光和 sRGB 输出 |
-| 界面 | [index.html](index.html)、[main.js](src/main.js) 和 [style.css](src/style.css) 负责机位、手势、快捷键、辅助功能与导出 |
+| 界面 | [index.html](index.html)、[main.js](src/main.js) 和 [style.css](src/style.css) 负责机位、手势、快捷键、辅助功能与导出。[glass.js](src/glass.js) 把控件位置传入显示着色器，用当前帧渲染折射。沉浸模式和 PNG 导出跳过这一层 |
 
 ### 模型假设与边界
 
@@ -101,10 +105,11 @@ npm run preview
 | --- | --- | --- |
 | 捕获或逃逸 | 无旋解析临界角及克尔球形光子轨道投影 | 1,344 / 1,344 分类正确 |
 | 赤道光线偏折 | 独立双精度求积 | 72 次比较，最大角误差小于 0.0072° |
-| 临界曲线附近的采样 | 548 个加密像素与每像素 32 × 32 个均匀样本比较 | 局部相对 L1 从 96.16% 降至 3.27% |
+| 临界曲线附近的采样 | 548 个加密像素与每像素 32 × 32 个均匀样本比较 | 局部相对 L1 从 94.72% 降至 3.94% |
+| 近景亮弧外缘 | 420 个边缘像素与每像素 32 × 32 个均匀样本比较 | 单点 25.52%，拖动 2.41%，正常播放 1.13% |
 | 230 GHz 辐射传输 | Gold 等人的 5 个射电测试算例 | 总通量最大相对偏差为 1.243%（中心）和 0.690%（端点） |
 
-第三项共享同一个光线积分器，只测试选定区域的采样误差。最后一项使用独立的测试辐射模型，不能据此推断整幅可见光图像的误差。
+两项亮弧采样检查与参考值共享同一个光线积分器，只测试选定区域的采样误差。最后一项使用独立的测试辐射模型，不能据此推断整幅可见光图像的误差。
 
 ## 参考资料与致谢
 
@@ -125,6 +130,7 @@ npm run preview
 - **运行依赖**　[Three.js](https://github.com/mrdoob/three.js) 提供 WebGL 渲染器、纹理、离屏缓冲和着色器材质。[Vite](https://vite.dev/) 用于开发与构建。依赖版本以 [package-lock.json](package-lock.json) 为准。
 - **采样思路**　参考 Three.js 的 [SSAARenderPass](https://threejs.org/docs/pages/SSAARenderPass.html) 对偏移样本做累积。这里由自己的采样状态机控制光线偏移、缓存失效和 HDR 平均。
 - **星像过滤**　Eric Bruneton 的 [Black Hole Shader](https://ebruneton.github.io/black_hole_shader/black_hole/model.glsl.html) 启发了按像素覆盖范围过滤星光的处理。本项目用双半球立体投影索引点源，并在像平面应用高斯点扩散函数。
+- **液态玻璃**　参考 [Liquid Glass React](https://github.com/rdev/liquid-glass-react) 的边缘形变与交互高光，以及 Drei 的 [MeshTransmissionMaterial](https://github.com/pmndrs/drei/blob/master/src/core/MeshTransmissionMaterial.tsx) 对场景纹理的折射和分色采样。这里直接复用现有 HDR 画面，按圆角轮廓计算法线，不需要截图、React 或额外的渲染库。
 - **图像**　[动图](docs/kerr.avif)、[静态回退图](src/kerr-preview.jpg) 和六个机位的缩略图均来自项目渲染。运行时的光学画面不使用外部黑洞照片、真实星表或 EHT 观测图。
 
 ### 延伸阅读

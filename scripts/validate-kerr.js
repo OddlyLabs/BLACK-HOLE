@@ -171,7 +171,7 @@ try {
     assert.ok(disks.length>=3 && range[1][0]==='sky' && range[3][0]==='sky')
     assert.ok(Math.abs(disks[2][1]+206.89)<.05 && Math.abs(disks[2][2]+206)<.05)
   }
-  // Direct 2D pixel integral over the fine arcs at 1482 x 1000.
+  // Direct 2D pixel integral over the fine arcs at 1000 x 1000.
   // Compare linear, unmodulated disk radiance before any camera filtering.
   const read=name=>readFileSync(new URL('../src/'+name+'.glsl',import.meta.url),'utf8')
   const fragment=[
@@ -181,8 +181,13 @@ try {
       return ray.w<0.?dot(blackbody(-ray.w*diskTemperature(ray.z,innerRadius)).rgb,vec3(.2126,.7152,.0722)):0.;
     }
     void main(){
+      #ifdef CLOSE_UP
+      vec4 ray=texelFetch(paths,ivec2(gl_FragCoord.xy),0);
+      vec4 avg=resolveDiskEdge(ray,vec4(0.));
+      #else
       vec4 ray=traceRay(uv0,stepSize);
       vec4 avg=resolveRings(ray,vec4(0.));
+      #endif
       stats=vec4(0.);
       if(avg.a<=0.)return;
       float full=0.;
@@ -195,18 +200,42 @@ try {
       stats=vec4(Y,ray.w<0.?mix(Y,filtered,avg.a):filtered,full/1024.,avg.a);
     }`
   ].join('\n')
-  const errors=await page.evaluate(({fragment,T,colors,inner})=>{
+  const checkCrop=(close,density=80)=>page.evaluate(({fragment,source,T,colors,inner,close,density})=>{
     const gl=window.gl
-    const p=window.makeProgram('out vec2 uv0;void main(){vec2 xy=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);uv0=(vec2(393.,501.)+vec2(42.,114.)*xy)/1000.;gl_Position=vec4(xy*2.-1.,0.,1.);}',fragment)
+    // Use absolute framebuffer coordinates so the test exercises neighbor fetches.
+    const [x,y,width,height]=close?[171,550,26,100]:[393,501,42,114]
+    const vertex='out vec2 uv0;void main(){vec2 xy=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);uv0=xy;gl_Position=vec4(xy*2.-1.,0.,1.);}'
+    function program(shader){
+      const p=window.makeProgram(vertex,shader)
+      for(const [k,v] of Object.entries({spin:.92,distanceRG:close?15:44,inclination:(close?60.7:83.5)*Math.PI/180,innerRadius:inner,stepSize:.085,aspect:1,ringPhase:.5}))gl.uniform1f(gl.getUniformLocation(p,k),v)
+      gl.uniform1i(gl.getUniformLocation(p,'opaqueDisk'),1)
+      gl.uniform1i(gl.getUniformLocation(p,'ringSamples'),density)
+      gl.viewport(0,0,1000,1000)
+      return p
+    }
+    function target(){
+      const texture=gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D,texture)
+      gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,1000,1000)
+      for(const param of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,param,gl.NEAREST)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0)
+      return texture
+    }
+    gl.enable(gl.SCISSOR_TEST)
+    const paths=target()
+    if(close){
+      // Keep the travel time from the full trace pass at a disk-to-disk boundary.
+      program(source)
+      gl.scissor(x-1,y-1,width+2,height+2)
+      gl.drawArrays(gl.TRIANGLES,0,3)
+    }
+    target()
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D,paths)
+    gl.scissor(x,y,width,height)
+    const p=program((close?'#define CLOSE_UP\n':'')+fragment)
     const u=k=>gl.getUniformLocation(p,k)
-    for(const [k,v] of Object.entries({spin:.92,distanceRG:44,inclination:83.5*Math.PI/180,innerRadius:inner,stepSize:.085,aspect:1,ringPhase:.5}))gl.uniform1f(u(k),v)
-    gl.uniform1i(u('opaqueDisk'),1)
-    gl.uniform1i(u('ringSamples'),80)
-    const width=42,height=114
-    const target=gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D,target)
-    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,width,height)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,target,0)
+    gl.uniform1i(u('paths'),0)
     function texture(slot,name,width,height,format,channels,data){
       gl.activeTexture(gl.TEXTURE0+slot)
       gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
@@ -214,13 +243,12 @@ try {
       for(const param of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,param,gl.NEAREST)
       gl.uniform1i(u(name),slot)
     }
-    texture(0,'paths',1000,1000,gl.R32F,gl.RED,null)
     texture(1,'temperatures',T.length,1,gl.R32F,gl.RED,new Float32Array(T))
     texture(2,'spectra',colors.length/4,1,gl.RGBA32F,gl.RGBA,new Float32Array(colors))
-    gl.viewport(0,0,width,height)
     gl.drawArrays(gl.TRIANGLES,0,3)
+    gl.disable(gl.SCISSOR_TEST)
     const samples=new Float32Array(width*height*4)
-    gl.readPixels(0,0,width,height,gl.RGBA,gl.FLOAT,samples)
+    gl.readPixels(x,y,width,height,gl.RGBA,gl.FLOAT,samples)
     if(gl.getError())throw Error('Crop readback failed')
     let pixels=0,base=0,refined=0,total=0
     for(let i=0;i<samples.length;i+=4){
@@ -232,9 +260,16 @@ try {
       refined+=Math.abs(mean-reference)
     }
     return {pixels,base:base/total,refined:refined/total}
-  },{fragment,T:Array.from(diskTemperatures(.92)),colors:Array.from(blackbodyTable()),inner:isco(.92)})
+  },{fragment,source,close,density,T:Array.from(diskTemperatures(.92)),colors:Array.from(blackbodyTable()),inner:isco(.92)})
+  const errors=await checkCrop(false)
   console.log('Crop relative L1 vs 32x32',errors)
   assert.ok(errors.pixels>100 && errors.refined<.08 && errors.refined<errors.base*.25)
+  const close=await checkCrop(true)
+  console.log('Close-up edge relative L1 vs 32x32',close)
+  assert.ok(close.pixels>100 && close.refined<.08 && close.refined<close.base*.25)
+  const moving=await checkCrop(true,16)
+  console.log('Moving close-up edge relative L1 vs 32x32',moving)
+  assert.ok(moving.pixels===close.pixels && moving.refined<.08 && moving.refined<moving.base*.25)
   // Standardized 230 GHz imaging cases, Gold et al., Tables 1 & 2.
   const transport=readFileSync(new URL('./eht.glsl',import.meta.url),'utf8')+'\n'+source+`
     out vec4 result;

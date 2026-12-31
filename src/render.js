@@ -36,7 +36,7 @@ function makeTextures() {
   const temperatures=table(profile,profile.length,1,THREE.RedFormat)
   return {noiseMap:noise,starCatalog,spectra,temperatures}
 }
-export function createRenderer(canvas){
+export function createRenderer(canvas,glass){
   // All passes cover the full target. Preserve the running mean between draws.
   const renderer=new THREE.WebGLRenderer({canvas,alpha:false,antialias:false,depth:false,stencil:false,powerPreference:'high-performance'})
   renderer.autoClear=false
@@ -56,13 +56,13 @@ export function createRenderer(canvas){
   const paths=new THREE.WebGLRenderTarget(1,1,{...options,type:THREE.FloatType})
   const skyMap=new THREE.WebGLRenderTarget(1,1,{...options,type:THREE.HalfFloatType})
   const hdr=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter})
-  const uniforms={}
+  const uniforms={...glass.uniforms}
   for(const [key,value] of Object.entries({spin:0,distanceRG:0,inclination:0,innerRadius:0,aspect:1,stepSize:0,azimuth:0,simTime:0,exposure:0,mode:0,
-    rayOffset:new THREE.Vector2(),ringSamples:0,ringPhase:0,sampleWeight:1,edgeStrength:0,coreOffset:0,
+    frameShift:new THREE.Vector2(),rayOffset:new THREE.Vector2(),ringSamples:0,ringPhase:0,sampleWeight:1,edgeStrength:0,coreOffset:0,
     opaqueDisk:true,paths:paths.texture,skyMap:skyMap.texture,...tables,imageMap:hdr.texture}))uniforms[key]={value}
   const camera=new THREE.OrthographicCamera(-1,1,1,-1,0,2)
   const geometry=new THREE.PlaneGeometry(2,2)
-  const defines={DISK_OUTER:outerRadius.toFixed(1),CHART_EXTENT:extent.toFixed(2),TEMP_STEP:temperatureStep.toFixed(1)}
+  const defines={MAX_LENSES:glass.capacity,DISK_OUTER:outerRadius.toFixed(1),CHART_EXTENT:extent.toFixed(2),TEMP_STEP:temperatureStep.toFixed(1)}
   const passes=[trace,'#define REFINE\n'+trace+'\n'+spectrum+'\n'+refine+'\n'+sky,spectrum+shade,display].map(fragmentShader=>{
     const material=new THREE.ShaderMaterial({glslVersion:THREE.GLSL3,defines,uniforms,vertexShader,fragmentShader,depthTest:false,depthWrite:false})
     const mesh=new THREE.Mesh(geometry,material); mesh.frustumCulled=false
@@ -72,6 +72,8 @@ export function createRenderer(canvas){
   passes[2].material.transparent=true
   let lastPaths='',lastSky='',lastSpin=0,accumulation={}
   function draw(state,moving=false,exporting=false,box=canvas.getBoundingClientRect()){
+    // CSS y increases downwards, while ray UVs start at the lower left.
+    uniforms.frameShift.value.set(state.panX,-state.panY)
     const aspect=box.width/box.height
     const quality=state.quality
     const preview=moving && software && !exporting
@@ -81,7 +83,7 @@ export function createRenderer(canvas){
     const w=Math.max(1,Math.round(box.width*scale)),h=Math.max(1,Math.round(box.height*scale))
     if(canvas.width!==w||canvas.height!==h||paths.width!==w||paths.height!==h){
       renderer.setSize(w,h,false);paths.setSize(w,h);skyMap.setSize(w,h);hdr.setSize(w,h)
-      lastPaths='';lastSky='';accumulation={}
+      invalidate()
     }
     const stepSize=exporting?.045:preview?.16:({auto:.085,high:.065,ultra:.045,fast:.126})[quality]
     if(lastSpin!==state.spin && state.mode===0){
@@ -90,7 +92,7 @@ export function createRenderer(canvas){
       lastSpin=state.spin
     }
     const opaqueDisk=state.mode===0
-    const traceKey=[w,h,opaqueDisk,state.spin,state.distance,state.tilt,stepSize,aspect].join('|')
+    const traceKey=[w,h,opaqueDisk,state.spin,state.distance,state.tilt,state.panX,state.panY,stepSize,aspect].join('|')
     const target=sampleCount(state,moving,exporting,software)
     // Keep the detector grid and Kerr path cache stable while orbiting. Only
     // the narrow ring integral needs a cheaper pass during interaction.
@@ -119,8 +121,12 @@ export function createRenderer(canvas){
       accumulation=sample
     }
     uniforms.edgeStrength.value=sample.count>1?0:preview?1:scale<1.6?.55:0
+    glass.update(box,exporting)
     run(3,null)
     return {w,h,samples:sample.count,target}
   }
-  return {draw,software}
+  function invalidate(){
+    lastPaths='';lastSky='';accumulation={}
+  }
+  return {draw,invalidate,software}
 }

@@ -69,7 +69,7 @@
       <canvas
         id="sky"
         tabindex="0"
-        aria-label="克尔黑洞。单击进入或退出沉浸模式，拖动或用方向键环绕，滚动或用加减键缩放。"
+        aria-label="克尔黑洞。单击进入或退出沉浸模式，拖动或用方向键环绕，按住 Shift 拖动或双指平移，Home 居中，滚动或用加减键缩放。"
       ></canvas>
       <img id="fallback" alt="同一模型渲染的克尔黑洞静态预览" />
       <div id="loading" role="status">
@@ -229,7 +229,9 @@
         </div>
         <div class="hints">
           <svg aria-hidden="true"><use href="#pan" /></svg>
-          拖动环绕
+          <span id="drag-hint">拖动环绕</span>
+          <i></i>
+          右键平移
           <i></i>
           <svg aria-hidden="true"><use href="#mouse" /></svg>
           滚动缩放
@@ -282,6 +284,10 @@
             吸积盘演化
             <input id="animate" class="switch" type="checkbox" checked />
           </label>
+          <label class="toggle">
+            单指或左键平移
+            <input id="pan-mode" class="switch" type="checkbox" />
+          </label>
           <div class="radii">
             <span>
               事件视界
@@ -306,7 +312,7 @@
         </div>
         <h2 id="model-title">观测指南</h2>
         <p class="guide-copy">
-          单击或轻触画面进入沉浸模式，再次点击恢复。拖动环绕，使用滚轮、双指或右侧滑杆缩放。下方六个机位可切换到不同距离和倾角，仰视机位让你从盘面下方观察黑洞。暂停后，画面会在支持的设备上逐步细化。
+          单击或轻触画面进入沉浸模式，再次点击恢复。拖动环绕，右键或按住 Shift 拖动可平移。双指一起移动可平移，捏合可缩放。也可以用滚轮或右侧刻度调节距离。按 M 或在参数面板开启「单指或左键平移」。按 Home 或选择机位可重新居中。下方六个机位可切换到不同距离和倾角，仰视机位让你从盘面下方观察黑洞。暂停后，画面会在支持的设备上逐步细化。
         </p>
         <div class="shortcuts">
           <span>

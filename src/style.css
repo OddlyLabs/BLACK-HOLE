@@ -3,9 +3,8 @@
   --accent: #ffad69;
   --muted: #aaa9aa;
   --line: #ffffff26;
-  --glass: linear-gradient(122deg, #ffffff21, transparent 26%, #ffffff09 70%, #ffffff18), #111116a8;
-  --rim:
-    inset 0 1px 1px #ffffff54, inset 1px 0 2px #ffffff1a, inset 0 -1px 1px #ffffff24, 0 8px 30px #0005;
+  --glass: #141518db;
+  --rim: inset 0 1px 1px #fff2, 0 6px 18px #0002;
   --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
   --gutter: clamp(26px, 3.5vw, 76px);
   --top: max(0px, env(safe-area-inset-top));
@@ -123,6 +122,9 @@ i {
   touch-action: none;
   outline-offset: -3px;
 }
+#sky.pan {
+  cursor: move;
+}
 #sky:active {
   cursor: grabbing;
 }
@@ -132,7 +134,7 @@ i {
 }
 #hud {
   pointer-events: none;
-  background: linear-gradient(#020204bf, transparent 25%, transparent 72%, #020204c4);
+  background: linear-gradient(#02020477, transparent 24%, transparent 76%, #0202048c);
 }
 #hud button,
 #controls {
@@ -164,7 +166,7 @@ header,
 header {
   top: var(--top);
   height: var(--bar);
-  border-bottom: 1px solid #ffffff20;
+  border-bottom: 1px solid #ffffff12;
 }
 .brand,
 .modes,
@@ -214,12 +216,9 @@ header {
   border-radius: 99px;
 }
 .modes button[aria-pressed='true'] {
-  color: #ffbe88;
-  background-color: #ff9b4921;
-  box-shadow:
-    inset 0 1px 1px #ffe4ce70,
-    inset 0 -1px 1px #ffb97654,
-    0 2px 6px #0004;
+  color: #ffc18a;
+  background-color: #f7984c24;
+  box-shadow: inset 0 0 0 1px #ffcb9629;
 }
 .tools {
   justify-self: end;
@@ -235,9 +234,15 @@ header {
   position: absolute;
   top: calc(var(--top) + var(--bar) + clamp(30px, 5vh, 72px));
   left: var(--gutter);
-  text-shadow:
-    0 1px 8px #000,
-    0 2px 18px #000;
+  isolation: isolate;
+  text-shadow: 0 1px 5px #0009;
+}
+.subject::before {
+  content: '';
+  position: absolute;
+  inset: -210px -170px -154px -230px;
+  background: radial-gradient(ellipse, #080706b8, #09080780 38%, transparent 70%);
+  z-index: -1;
 }
 .eyebrow {
   font:
@@ -263,7 +268,7 @@ h1 {
 .readings {
   gap: 15px;
   font-size: 13px;
-  color: #c2c0be;
+  color: #dedcda;
 }
 .readings b,
 .radii b,
@@ -288,35 +293,29 @@ output {
   transform: translateY(-50%);
   display: grid;
   justify-items: center;
-  gap: 9px;
+  gap: 6px;
   pointer-events: auto;
   touch-action: none;
 }
 .zoom button,
 #reveal {
-  width: 42px;
-  height: 42px;
+  width: 37px;
+  height: 37px;
 }
 .scale {
   position: relative;
   width: 44px;
-  height: clamp(110px, 18vh, 192px);
-  border-radius: 99px;
-  border: 1px solid #ffffff35;
-  background: linear-gradient(90deg, #ffffff16, transparent 38%, #ffffff0b), #08080a70;
-  box-shadow:
-    inset 1px 1px 3px #ffffff25,
-    inset -1px -1px 3px #ffffff12,
-    0 5px 16px #0004;
-  backdrop-filter: blur(12px) saturate(140%);
+  height: clamp(106px, calc(15vh + 16px), 180px);
 }
 .scale::before {
   content: '';
   position: absolute;
-  inset: 12px 0;
+  inset: 8px 14px 8px auto;
+  width: 16px;
   background:
-    repeating-linear-gradient(#fffd 0 1px, transparent 1px 24px) center/17px 100% no-repeat,
-    repeating-linear-gradient(#fff7 0 1px, transparent 1px 6px) center/9px 100% no-repeat;
+    repeating-linear-gradient(#fffc 0 1px, transparent 1px 24px) right/13px 100% no-repeat,
+    repeating-linear-gradient(#fff8 0 1px, transparent 1px 6px) right/7px 100% no-repeat;
+  filter: drop-shadow(0 1px 2px #000);
 }
 #zoom-range {
   position: absolute;
@@ -332,45 +331,38 @@ output {
 }
 #zoom-range::-webkit-slider-thumb {
   width: 100%;
-  height: 24px;
+  height: 16px;
 }
 #zoom-range::-moz-range-thumb {
   width: 100%;
-  height: 24px;
+  height: 16px;
   border: none;
 }
 .scale:has(:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: 1px solid var(--accent);
+  border-radius: 12px;
 }
 .scale span {
   position: absolute;
-  left: 50%;
-  top: var(--zoom);
-  translate: -50% calc(0% - var(--zoom));
-  width: 32px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(#ffebcf, #ffb271 48%, #f39144);
-  border: 1px solid #ffdfbd;
-  border-radius: 99px;
-  box-shadow:
-    inset 0 1px 2px white,
-    0 2px 6px #230c0070,
-    0 0 14px #ff8c4460;
-  transition: scale 0.18s;
+  inset: 8px 14px 8px auto;
+  width: 22px;
+  pointer-events: none;
 }
 .scale span::after {
   content: '';
-  width: 12px;
-  height: 2px;
-  border-radius: 2px;
-  background: #6c350c;
-  box-shadow: 0 1px #fff7;
+  position: absolute;
+  top: var(--zoom);
+  right: 0;
+  translate: 0 -50%;
+  width: 100%;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 11px #ff8c44ab, 0 1px 3px #0007;
+  transition: width 0.18s;
 }
-.scale:active span {
-  scale: 1.12;
+.scale:active span::after {
+  width: 27px;
 }
 .bottom {
   bottom: var(--base);
@@ -388,8 +380,8 @@ output {
   aspect-ratio: 1.24;
   min-height: 48px;
   overflow: hidden;
-  border: 1px solid #ffffff4a;
-  border-radius: 12px;
+  border: 1px solid #ffffff28;
+  border-radius: 10px;
   background: #090909;
   align-items: end;
   font-size: 12px;
@@ -416,8 +408,6 @@ output {
     0 0 26px #ff944020;
   color: var(--accent);
 }
-.dock,
-#controls,
 dialog,
 .toast,
 #loading {
@@ -427,7 +417,7 @@ dialog,
   box-shadow: var(--rim);
 }
 .dock {
-  padding: 9px 13px 9px 9px;
+  padding: 7px 11px 7px 7px;
   border-radius: 48px;
   gap: 7px;
   color: #f2f1f1;
@@ -445,7 +435,7 @@ dialog,
   color: #25150b;
   width: 46px;
   height: 46px;
-  box-shadow: 0 1px 16px #ff944328;
+  box-shadow: 0 1px 12px #ff944320;
 }
 #playback svg {
   width: 19px;
@@ -495,7 +485,8 @@ dialog,
   bottom: calc(var(--base) - 32px);
   width: 100%;
   font-size: 12px;
-  color: #aaa8a9;
+  color: #c2c0c0;
+  text-shadow: 0 1px 4px #000;
   gap: 7px;
 }
 .hints svg {
@@ -516,6 +507,8 @@ dialog,
   width: 324px;
   max-height: calc(100% - var(--base) - 110px - var(--top));
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff35 transparent;
   border-radius: 22px;
   padding: 17px 24px 24px;
   animation: appear 0.2s ease-out;
@@ -1049,7 +1042,7 @@ kbd {
     }
   }
 }
-/* Glass rims and specular highlights follow the pointer only over controls. */
+/* Keep clicks between controls from toggling immersion. */
 #hud :is(.modes, .dock, .tools, .presets) {
   pointer-events: auto;
 }
@@ -1070,9 +1063,6 @@ kbd {
   .tools button:enabled:active {
     transform: scale(1.06, 0.91);
   }
-  .scale:active span {
-    scale: 1.08 0.92;
-  }
 }
 #viewport:has(#hud[hidden]) #sky {
   cursor: none;
@@ -1084,79 +1074,38 @@ kbd {
 .tools i {
   display: none;
 }
+/* The WebGL pass supplies the refracted scene and the moving rim light. */
 .modes,
 #about,
 #full,
 .zoom button,
-#reveal,
-#close,
-#dismiss {
-  background: var(--glass);
-  border: 1px solid #ffffff30;
-  box-shadow: var(--rim);
-  backdrop-filter: blur(18px) saturate(155%);
-}
+.dock,
 #controls,
-dialog {
-  background-color: #101014da;
+#reveal {
+  background-color: #0c0d101a;
+  box-shadow: inset 0 0 0 1px #ffffff25, 0 3px 14px #0002;
+  text-shadow: 0 1px 3px #0007;
 }
-button {
-  position: relative;
-  isolation: isolate;
+.zoom button {
+  color: #f5f4f0d6;
+  background-color: #05050736;
+  box-shadow: inset 0 0 0 1px #ffffff2e;
 }
-button::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(
-    ellipse 62px 44px at var(--light-x, 28%) var(--light-y, 8%),
-    #fffcdd55,
-    transparent
-  );
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.25s;
-  z-index: 2;
+#controls {
+  background-color: #0b0d1378;
+  animation-name: hud-in;
 }
-.dock button:not(#playback) {
-  background-image: linear-gradient(145deg, #ffffff18, #ffffff03 62%, #ffffff0c);
-  box-shadow:
-    inset 0 1px 1px #ffffff33,
-    inset 0 -1px 1px #ffffff14,
-    0 2px 5px #0002;
+#hud.static :is(.modes, #about, #full, #controls),
+#reveal {
+  background-color: var(--glass);
 }
 #playback {
-  background-image: linear-gradient(158deg, #fff9, transparent 44%, #ef792f9e);
-  box-shadow:
-    inset 0 1px 2px #fffa,
-    inset 0 -1px 2px #fff6,
-    0 0 18px #ff964549;
-}
-.presets button::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
-  background: linear-gradient(155deg, #ffffff23, transparent 42%);
-  box-shadow:
-    inset 0 1px 1px #ffffff3a,
-    inset 0 -1px 1px #ffffff12;
-  pointer-events: none;
-}
-.presets span {
-  background: linear-gradient(transparent, #161518ec 58%);
-}
-button:active:enabled::after {
-  opacity: 1;
+  background-image: linear-gradient(145deg, #ffe0b64d, transparent 65%);
 }
 @media (hover: hover) {
-  button:hover:enabled::after {
-    opacity: 0.85;
-  }
   .dock button:enabled:hover:not(:active) {
-    transform: translateY(-2px);
+    transform: translateY(-1px);
+    background-color: #ffffff13;
   }
 }
 @media (min-width: 741px) and (max-width: 1240px) {
@@ -1217,11 +1166,6 @@ button:active:enabled::after {
   }
   .scale {
     height: clamp(84px, 15vh, 130px);
-    width: 36px;
-  }
-  #zoom-range {
-    width: 44px;
-    left: -5px;
   }
   .zoom button {
     width: 36px;
@@ -1245,13 +1189,9 @@ button:active:enabled::after {
     height: 32px;
   }
   .scale {
-    width: 36px;
     height: clamp(72px, 22vh, 100px);
   }
-  #zoom-range {
-    width: 44px;
-    left: -5px;
-  }
+
   .modes {
     height: 36px;
   }
@@ -1293,11 +1233,6 @@ button:active:enabled::after {
       height: 32px;
       width: 32px;
     }
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  button::after {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
