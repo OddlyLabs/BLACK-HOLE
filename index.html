@@ -7,8 +7,8 @@
     <meta name="description" content="实时相对论光线追踪的交互式三维黑洞观测台" />
     <title>BLACK HOLE · 黑洞观测台</title>
     <link rel="icon" type="image/svg+xml" href="./assets/orbit-XyJJIFn5.svg" />
-    <script type="module" crossorigin src="./assets/index-D6QP2FS2.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CCHIMsBc.css">
+    <script type="module" crossorigin src="./assets/index-BqMb0STS.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CrdKXHq-.css">
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -71,7 +71,7 @@
       <canvas
         id="sky"
         tabindex="0"
-        aria-label="克尔黑洞。拖动或用方向键环绕，滚动或用加减键缩放。"
+        aria-label="克尔黑洞。单击进入或退出沉浸模式，拖动或用方向键环绕，滚动或用加减键缩放。"
       ></canvas>
       <img id="fallback" alt="同一模型渲染的克尔黑洞静态预览" />
       <div id="loading" role="status">
@@ -141,7 +141,20 @@
           <button id="near" class="icon-btn" title="拉近" aria-label="拉近">
             <svg aria-hidden="true"><use href="#plus" /></svg>
           </button>
-          <div class="scale"><span></span></div>
+          <div class="scale">
+            <input
+              id="zoom-range"
+              type="range"
+              min="0"
+              max="1000"
+              step="1"
+              value="461"
+              aria-label="缩放，向上拉近，向下拉远"
+              aria-orientation="vertical"
+              title="上下拖动缩放"
+            />
+            <span></span>
+          </div>
           <button id="far" class="icon-btn" title="拉远" aria-label="拉远">
             <svg aria-hidden="true"><use href="#minus" /></svg>
           </button>
@@ -159,6 +172,18 @@
             <button data-preset="pole" aria-pressed="false">
               <img alt="" />
               <span>俯视</span>
+            </button>
+            <button data-preset="close" aria-pressed="false">
+              <img alt="" />
+              <span>近景</span>
+            </button>
+            <button data-preset="wide" aria-pressed="false">
+              <img alt="" />
+              <span>远景</span>
+            </button>
+            <button data-preset="below" aria-pressed="false">
+              <img alt="" />
+              <span>仰视</span>
             </button>
           </div>
           <div class="dock" role="group" aria-label="观测工具">
@@ -210,6 +235,9 @@
           <i></i>
           <svg aria-hidden="true"><use href="#mouse" /></svg>
           滚动缩放
+          <i></i>
+          <svg aria-hidden="true"><use href="#hide" /></svg>
+          单击沉浸
         </div>
         <aside id="controls" aria-label="观测参数" hidden>
           <div class="panel-head">
@@ -280,7 +308,7 @@
         </div>
         <h2 id="model-title">观测指南</h2>
         <p class="guide-copy">
-          拖动环绕，滚轮或双指缩放。选择下方机位，或打开参数面板调节自旋和曝光。暂停后，画面会在支持的设备上逐步细化。
+          单击或轻触画面进入沉浸模式，再次点击恢复。拖动环绕，使用滚轮、双指或右侧滑杆缩放。下方六个机位可切换到不同距离和倾角，仰视机位让你从盘面下方观察黑洞。暂停后，画面会在支持的设备上逐步细化。
         </p>
         <div class="shortcuts">
           <span>
