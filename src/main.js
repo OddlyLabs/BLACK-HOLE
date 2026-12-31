@@ -2,6 +2,9 @@ import './style.css'
 import orbit from './orbit.webp?inline'
 import edge from './edge.webp?inline'
 import pole from './pole.webp?inline'
+import nearView from './close.webp?inline'
+import wide from './wide.webp?inline'
+import below from './below.webp?inline'
 import preview from './kerr-preview.jpg?inline'
 import { createRenderer } from './render.js'
 import { isco, horizon, presets, presetDistances, clamp } from './physics.js'
@@ -22,9 +25,15 @@ const initial = {
   rotate: false,
 }
 const state = { ...initial }
+const zoom = $('zoom-range')
+const minDistance = 15,
+  maxDistance = 110
+const distanceRatio = maxDistance / minDistance
 $('fallback').src = preview
 for (const button of document.querySelectorAll('[data-preset]')) {
-  button.querySelector('img').src = { orbit, edge, pole }[button.dataset.preset]
+  button.querySelector('img').src = { orbit, edge, pole, close: nearView, wide, below }[
+    button.dataset.preset
+  ]
 }
 let resumeMotion = null
 function isPlaying() {
@@ -78,9 +87,12 @@ function sync() {
   $('animate').checked = state.animate
   $('rotate').setAttribute('aria-pressed', state.rotate)
   $('spin-value').textContent = $('spin-out').value
-  $('near').disabled = state.distance <= 15 || failed
-  $('far').disabled = state.distance >= 110 || failed
-  viewport.style.setProperty('--zoom', (100 * Math.log(state.distance / 15)) / Math.log(110 / 15) + '%')
+  $('near').disabled = state.distance <= minDistance || failed
+  $('far').disabled = state.distance >= maxDistance || failed
+  const distanceFraction = Math.log(state.distance / minDistance) / Math.log(distanceRatio)
+  zoom.value = Math.round((1 - distanceFraction) * zoom.max)
+  zoom.setAttribute('aria-valuetext', state.distance.toFixed(1) + ' rɡ')
+  zoom.parentElement.style.setProperty('--zoom', 100 * distanceFraction + '%')
   $('animate').disabled = state.mode !== 0 || failed
   const playback = $('playback'),
     playing = isPlaying()
@@ -113,13 +125,13 @@ function sync() {
   dirty = true
 }
 function move() {
-  motionUntil = performance.now() + 190
+  motionUntil = performance.now() + 110
   sync()
 }
 function setView(tilt, distance, azimuth) {
   state.tilt = clamp(tilt, 0.2, 179.8)
   if (Math.abs(state.tilt - 90) < 0.02) state.tilt = state.tilt < 90 ? 89.98 : 90.02
-  state.distance = clamp(distance, 15, 110)
+  state.distance = clamp(distance, minDistance, maxDistance)
   state.azimuth = azimuth % (Math.PI * 2)
   move()
 }
@@ -141,7 +153,7 @@ function fail(error) {
   panel(false)
   notify('当前为静态预览，请启用 WebGL 2 和硬件加速')
   for (const el of document.querySelectorAll(
-    '.modes button,.presets button,.zoom button,#controls input,#controls select,#save,#playback,#rotate,#reset',
+    '.modes button,.presets button,.zoom button,#zoom-range,#controls input,#controls select,#save,#playback,#rotate,#reset',
   ))
     el.disabled = true
   $('mode-description').textContent =
@@ -159,31 +171,56 @@ function panel(open) {
 $('settings').onclick = () => panel($('controls').hidden)
 // Return pointer users to the scene without stealing keyboard focus from buttons.
 $('hud').addEventListener('click', (e) => {
-  if (e.detail && e.target.closest('.presets,.modes,.zoom,.dock') && $('controls').hidden && !failed)
+  if (
+    e.detail &&
+    e.target.closest('button') &&
+    e.target.closest('.presets,.modes,.zoom,.dock') &&
+    $('controls').hidden &&
+    !failed
+  )
     canvas.focus({ preventScroll: true })
 })
 $('dismiss').onclick = () => panel(false)
-viewport.addEventListener('pointerdown', (e) => {
-  if (!e.target.closest('#controls,#settings') && !$('controls').hidden) panel(false)
-})
+// Dismissing a panel with a tap must not also enter the immersive view.
+let dismissPointer = null
+viewport.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (!e.target.closest('#controls,#settings') && !$('controls').hidden) {
+      if (e.target === canvas) dismissPointer = e.pointerId
+      panel(false)
+    }
+  },
+  true,
+)
 let revealTimer
-function showReveal() {
-  if (!$('hud').hidden) return
-  $('reveal').classList.remove('idle')
-  clearTimeout(revealTimer)
-  revealTimer = setTimeout(() => $('reveal').classList.add('idle'), 1800)
-}
-function clean(on) {
+function clean(on, showButton = false) {
   panel(false)
   $('hud').hidden = on
   $('reveal').hidden = !on
+  clearTimeout(revealTimer)
+  $('reveal').classList.toggle('idle', !showButton)
+  if (on && showButton) revealTimer = setTimeout(() => $('reveal').classList.add('idle'), 1800)
   if (!failed) canvas.focus({ preventScroll: true })
-  if (on) showReveal()
 }
-$('clean').onclick = () => clean(true)
+$('clean').onclick = () => clean(true, true)
 $('reveal').onclick = () => clean(false)
-viewport.addEventListener('pointermove', showReveal)
-viewport.addEventListener('pointerdown', showReveal)
+// The static fallback has no canvas to receive pointer events.
+viewport.addEventListener('click', (e) => {
+  if (failed && e.target === viewport) clean(!$('hud').hidden)
+})
+// Keep the highlight local to the glass being touched. The canvas stays untouched.
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  function glint(e) {
+    const surface = e.target.closest('button')
+    if (!surface || surface.disabled) return
+    const rect = surface.getBoundingClientRect()
+    surface.style.setProperty('--light-x', e.clientX - rect.left + 'px')
+    surface.style.setProperty('--light-y', e.clientY - rect.top + 'px')
+  }
+  $('hud').addEventListener('pointermove', glint)
+  $('hud').addEventListener('pointerdown', glint)
+}
 $('about').onclick = () => $('model').showModal()
 $('close').onclick = () => $('model').close()
 $('model').addEventListener('click', (e) => {
@@ -211,6 +248,12 @@ $('rotate').onclick = () => {
   state.rotate = !state.rotate
   sync()
 }
+// Match the logarithmic wheel scale. Native range handles touch, mouse and keyboard.
+zoom.oninput = () => {
+  const distance = minDistance * distanceRatio ** (1 - zoom.valueAsNumber / zoom.max)
+  setView(state.tilt, distance, state.azimuth)
+}
+zoom.onchange = finishMotion
 $('near').onclick = () => setView(state.tilt, state.distance * 0.87, state.azimuth)
 $('far').onclick = () => setView(state.tilt, state.distance / 0.87, state.azimuth)
 $('quality').onchange = (e) => {
@@ -256,19 +299,42 @@ function updateFull() {
   dirty = true
 }
 document.addEventListener('fullscreenchange', updateFull)
+function finishMotion() {
+  if (motionUntil) {
+    motionUntil = 0
+    dirty = true
+  }
+}
 const pointers = new Map()
+let tap = null
+function withinTap(e) {
+  return tap && e.pointerId === tap.id && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= tap.radius
+}
 function spacing() {
   const [a, b] = pointers.values()
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
 canvas.onpointerdown = (e) => {
   if (e.button !== 0) return
+  // A second finger cancels the entire tap, even if it lifts first.
+  tap =
+    !pointers.size && e.isPrimary && e.pointerId !== dismissPointer
+      ? {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          radius: e.pointerType === 'touch' ? 8 : 3,
+          start: e.timeStamp,
+        }
+      : null
+  dismissPointer = null
   canvas.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
 }
 canvas.onpointermove = (e) => {
   const p = pointers.get(e.pointerId)
-  if (!p) return
+  if (!p || withinTap(e)) return
+  tap = null
   const dist = pointers.size === 2 ? spacing() : 0,
     dx = e.clientX - p.x,
     dy = e.clientY - p.y
@@ -283,12 +349,19 @@ canvas.onpointermove = (e) => {
       state.azimuth - (dx * 4.7) / canvas.clientWidth,
     )
 }
-for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
-  canvas.addEventListener(name, (e) => pointers.delete(e.pointerId))
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  canvas.addEventListener(name, (e) => {
+    if (!pointers.delete(e.pointerId)) return
+    if (name === 'pointerup' && withinTap(e) && e.timeStamp - tap.start < 500) clean(!$('hud').hidden)
+    tap = null
+    if (!pointers.size) finishMotion()
+  })
+}
 canvas.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault()
+    tap = null
     setView(
       state.tilt,
       state.distance * Math.exp(clamp(e.deltaY * (e.deltaMode ? 16 : 1), -200, 200) * 0.0014),
@@ -304,7 +377,7 @@ window.addEventListener('keydown', (e) => {
     else if (!$('controls').hidden) panel(false)
     return
   }
-  if (e.target.matches('select,input')) return
+  if (e.target.matches('select,input') && e.target !== zoom) return
   if (e.key.toLowerCase() === 'h' && !e.repeat) clean(!$('hud').hidden)
   if (e.key.toLowerCase() === 'f' && !e.repeat) $('full').click()
   if (failed) return
@@ -326,6 +399,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (Object.hasOwn(actions, e.key)) {
     e.preventDefault()
+    tap = null
     setView(...actions[e.key])
   }
 })
@@ -393,7 +467,8 @@ function frame(now) {
         const { w, h, samples, target } = engine.draw(state, moving)
         $('loading').hidden = true
         $('fallback').hidden = true
-        const label = moving ? '交互中' : w + ' × ' + h + (target > 1 ? ' · ' + samples + '× SSAA' : '')
+        const label =
+          w + ' × ' + h + (moving ? ' · 交互中' : target > 1 ? ' · ' + samples + '× SSAA' : '')
         const status = $('view-status').lastElementChild
         if (status.textContent !== label) status.textContent = label
         dirty = samples < target

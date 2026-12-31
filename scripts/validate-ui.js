@@ -34,11 +34,43 @@ try {
     await pressed(selector)
     assert.equal(await el('#legend').isVisible(), mode !== 0)
   }
-  for (const preset of ['edge', 'pole', 'orbit']) {
+  for (const preset of ['edge', 'pole', 'close', 'wide', 'below', 'orbit']) {
     const selector = '[data-preset=' + preset + ']'
     await click(selector)
     await pressed(selector)
   }
+  // Taps, drags and panel dismissal share the same canvas.
+  const hud = el('#hud')
+  const size = () => el('#sky').evaluate((c) => [c.width, c.height])
+  const original = await size()
+  await page.mouse.click(720, 450)
+  assert.ok(await hud.isHidden())
+  await page.mouse.move(720, 450)
+  await page.mouse.down()
+  await page.mouse.move(760, 470, { steps: 6 })
+  if (original[0] * original[1] > 560000) assert.deepEqual(await size(), original)
+  await page.mouse.up()
+  assert.ok(await hud.isHidden(), 'a drag must not exit immersion')
+  assert.notEqual(await el('#inclination').textContent(), '83.5°')
+  await page.mouse.click(720, 450)
+  assert.ok(await hud.isVisible())
+  await click('#settings')
+  await page.mouse.click(720, 450)
+  assert.ok((await hud.isVisible()) && (await el('#controls').isHidden()))
+  await key('r')
+  const slider = el('#zoom-range')
+  const distance = async () => parseFloat(await el('#coords').textContent())
+  const rail = await slider.boundingBox()
+  await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(rail.x + rail.width / 2, rail.y + 5, { steps: 5 })
+  await page.mouse.up()
+  assert.equal(await distance(), 15)
+  await slider.press('Home')
+  assert.equal(await distance(), 110)
+  await slider.press('ArrowUp')
+  assert.ok((await distance()) < 110)
+  await key('r')
   await click('#near')
   assert.notEqual(await el('#coords').textContent(), '44.0 rɡ')
   await click('#rotate')
@@ -103,6 +135,41 @@ try {
   await click('#dismiss')
   await click('#clean')
   await click('#reveal')
+  // Exercise Chrome's native touch input path, including a two-finger gesture.
+  const touch = await page.context().newCDPSession(page)
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+  await page.setViewportSize({ width: 390, height: 844 })
+  const send = (type, ...points) =>
+    touch.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    })
+  const tap = async () => {
+    await send('touchStart', [190, 400])
+    await send('touchEnd')
+  }
+  await tap()
+  assert.ok(await hud.isHidden())
+  await tap()
+  assert.ok(await hud.isVisible())
+  const track = await slider.boundingBox()
+  const x = track.x + track.width / 2
+  await send('touchStart', [x, track.y + track.height / 2])
+  await send('touchMove', [x, track.y + 4])
+  const near = await distance()
+  await send('touchMove', [x, track.y + track.height - 3])
+  await send('touchEnd')
+  assert.ok(near < 25 && (await distance()) > 90, 'dragging the zoom rail on touch')
+  assert.ok(await hud.isVisible())
+  const beforePinch = await distance()
+  await send('touchStart', [145, 410], [240, 410])
+  await send('touchMove', [110, 410], [275, 410])
+  await send('touchEnd')
+  assert.ok(
+    (await distance()) < beforePinch && (await hud.isVisible()),
+    'pinch must not toggle immersion',
+  )
+  console.log('Verified six views, drag resolution, click, touch, pinch and zoom.')
   assert.deepEqual(errors, [])
   const fallback = await browser.newPage({ viewport: { width: 390, height: 844 } })
   await fallback.addInitScript(() => {
@@ -112,6 +179,10 @@ try {
   await fallback.waitForSelector('#hud.static')
   assert.ok(await fallback.locator('#fallback').evaluate((i) => i.naturalWidth > 0))
   assert.ok(await fallback.locator('#save').isDisabled())
+  await fallback.mouse.click(185, 400)
+  assert.ok(await fallback.locator('#hud').isHidden())
+  await fallback.mouse.click(185, 400)
+  assert.ok(await fallback.locator('#hud').isVisible())
   await fallback.locator('#about').click()
   assert.ok(await fallback.locator('#model').isVisible())
   console.log('UI checks passed, including static fallback.')

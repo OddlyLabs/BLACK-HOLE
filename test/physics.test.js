@@ -16,7 +16,8 @@ test('Prograde radii remain ordered down to the fastest supported spin',()=>{
 })
 test('View presets avoid coordinate singularities and remain outside the disk inner edge',()=>{
   for(const name of Object.keys(presets)){
-    ok(presets[name]>0 && presets[name]<90)
+    ok(presets[name]>0 && presets[name]<180 && Math.abs(presets[name]-90)>.02)
+    ok(presetDistances[name]>=15 && presetDistances[name]<=110)
     ok(presetDistances[name]>isco(0))
   }
 })

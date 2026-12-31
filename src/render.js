@@ -74,15 +74,16 @@ export function createRenderer(canvas){
   function draw(state,moving=false,exporting=false,box=canvas.getBoundingClientRect()){
     const aspect=box.width/box.height
     const quality=state.quality
-    const maxPixels=exporting?8300000:moving?(software?85000:390000):({fast:290000,auto:software?560000:2000000,high:3100000,ultra:6500000})[quality]
-    const factor=exporting?Math.max(2,3200/box.width):moving?1:Math.max(devicePixelRatio,({fast:1,auto:software?1:1.5,high:2,ultra:2.5})[quality])
+    const preview=moving && software && !exporting
+    const maxPixels=exporting?8300000:preview?85000:({fast:290000,auto:software?560000:2000000,high:3100000,ultra:6500000})[quality]
+    const factor=exporting?Math.max(2,3200/box.width):preview?1:Math.max(devicePixelRatio,({fast:1,auto:software?1:1.5,high:2,ultra:2.5})[quality])
     const scale=Math.min(factor,Math.sqrt(maxPixels/(box.width*box.height)),4096/Math.max(box.width,box.height))
     const w=Math.max(1,Math.round(box.width*scale)),h=Math.max(1,Math.round(box.height*scale))
     if(canvas.width!==w||canvas.height!==h||paths.width!==w||paths.height!==h){
       renderer.setSize(w,h,false);paths.setSize(w,h);skyMap.setSize(w,h);hdr.setSize(w,h)
       lastPaths='';lastSky='';accumulation={}
     }
-    const stepSize=exporting?.045:moving?.16:({auto:.085,high:.065,ultra:.045,fast:.126})[quality]
+    const stepSize=exporting?.045:preview?.16:({auto:.085,high:.065,ultra:.045,fast:.126})[quality]
     if(lastSpin!==state.spin && state.mode===0){
       tables.temperatures.image.data=diskTemperatures(state.spin)
       tables.temperatures.needsUpdate=true
@@ -91,7 +92,10 @@ export function createRenderer(canvas){
     const opaqueDisk=state.mode===0
     const traceKey=[w,h,opaqueDisk,state.spin,state.distance,state.tilt,stepSize,aspect].join('|')
     const target=sampleCount(state,moving,exporting,software)
-    const shadeKey=[traceKey,state.mode,state.mode===0?state.time:0,state.azimuth,target].join('|')
+    // Keep the detector grid and Kerr path cache stable while orbiting. Only
+    // the narrow ring integral needs a cheaper pass during interaction.
+    const density=moving?(software?0:16):software?16:exporting?40:target>1?24:quality==='fast'?32:80
+    const shadeKey=[traceKey,state.mode,state.mode===0?state.time:0,state.azimuth,target,density].join('|')
     // Per-axis variance of a separable [d/2,1-d,d/2] detector kernel.
     const pixelPitch=.622*Math.max(1,.84/aspect)/h
     uniforms.coreOffset.value=Math.min(.48,Math.max(.18,(.00022/pixelPitch)**2))
@@ -106,16 +110,15 @@ export function createRenderer(canvas){
       const pathKey=traceKey+'|'+sample.count
       if(lastPaths!==pathKey){run(0,paths);lastPaths=pathKey}
       // The adaptive footprint covers a full pixel. Shift strata between SSAA passes.
-      const density=moving?(software?0:12):software?16:exporting?40:target>1?24:quality==='fast'?32:80
       uniforms.ringSamples.value=density;
       uniforms.ringPhase.value=(.5+2*(sample.count-1)/target)%1
-      const skyKey=[pathKey,state.azimuth,state.mode,density].join('|')
+      const skyKey=[pathKey,state.azimuth,state.mode,density,uniforms.ringPhase.value].join('|')
       if(state.mode!==1 && lastSky!==skyKey){run(1,skyMap);lastSky=skyKey}
       uniforms.sampleWeight.value=1/sample.count
       run(2,hdr)
       accumulation=sample
     }
-    uniforms.edgeStrength.value=sample.count>1?0:moving?1:scale<1.6?.55:0
+    uniforms.edgeStrength.value=sample.count>1?0:preview?1:scale<1.6?.55:0
     run(3,null)
     return {w,h,samples:sample.count,target}
   }

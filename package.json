@@ -2,7 +2,7 @@
   "name": "black-hole",
   "private": true,
   "type": "module",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "node scripts/build-observatory.js --standalone",
